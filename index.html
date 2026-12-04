@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lucyann's Animation Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: #f4f6f9; color: #1f2937; height: 100vh; display: flex; flex-direction: column; overflow: hidden; user-select: none; }
+
+  .topbar {
+    background: #ffffff; border-bottom: 1px solid #e5e7eb; padding: 8px 14px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; z-index: 10;
+  }
+  .btn {
+    background: #f3f4f6; border: 1px solid #d1d5db; color: #1f2937; padding: 6px 10px;
+    border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .btn:hover { background: #e5e7eb; }
+  .btn.active { background: #2563eb; color: #ffffff; border-color: #2563eb; }
+  .btn.play { background: #10b981; color: #fff; border-color: #10b981; }
+  .btn.play.playing { background: #ef4444; border-color: #ef4444; }
+
+  .frames-strip {
+    display: flex; align-items: center; gap: 6px; overflow-x: auto; max-width: 42vw; padding: 2px 4px;
+  }
+  .frame-thumb {
+    min-width: 42px; height: 32px; border: 2px solid #d1d5db; border-radius: 5px;
+    background: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; cursor: pointer; position: relative;
+  }
+  .frame-thumb.selected { border-color: #2563eb; background: #eff6ff; color: #2563eb; }
+
+  .workspace { flex: 1; display: flex; flex-direction: row; overflow: hidden; position: relative; }
+  .workspace.dock-bottom { flex-direction: column; }
+
+  .stage {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    background: #e5e7eb; position: relative; overflow: hidden; padding: 16px;
+  }
+  .canvas-wrapper {
+    position: relative; background: #ffffff; box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+    border-radius: 4px; overflow: hidden;
+  }
+  canvas { position: absolute; top: 0; left: 0; touch-action: none; cursor: crosshair; }
+  #onionCanvas { opacity: 0.28; pointer-events: none; }
+  #previewCanvas { pointer-events: none; }
+
+  .toolbar {
+    background: #ffffff; border-left: 1px solid #e5e7eb; width: 270px;
+    padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; z-index: 10;
+  }
+  .workspace.dock-bottom .toolbar {
+    width: 100%; height: 185px; border-left: none; border-top: 1px solid #e5e7eb;
+    flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 14px;
+  }
+  .tool-section { display: flex; flex-direction: column; gap: 6px; }
+  .workspace.dock-bottom .tool-section { min-width: 170px; }
+  .section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #6b7280; letter-spacing: 0.04em; }
+
+  .grid-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .slider-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; gap: 8px; }
+  .slider-row input[type="range"] { flex: 1; accent-color: #2563eb; }
+
+  .layers-list { display: flex; flex-direction: column; gap: 4px; max-height: 110px; overflow-y: auto; }
+  .layer-item {
+    display: flex; align-items: center; justify-content: space-between; padding: 5px 8px;
+    border: 1px solid #e5e7eb; border-radius: 5px; font-size: 12px; cursor: pointer; background: #f9fafb;
+  }
+  .layer-item.active { border-color: #2563eb; background: #eff6ff; font-weight: 600; }
+</style>
+</head>
+<body>
+
+  <div class="topbar">
+    <button class="btn play" id="playBtn">▶ Play</button>
+    <div class="slider-row" style="width: 145px;">
+      <span>Speed:</span>
+      <input type="range" id="fpsSlider" min="1" max="24" value="8" />
+      <span id="fpsLabel">8 FPS</span>
+    </div>
+
+    <div class="frames-strip" id="framesStrip"></div>
+    <button class="btn" id="addFrameBtn">+ Frame</button>
+    <button class="btn" id="dupFrameBtn">Duplicate</button>
+    <button class="btn" id="delFrameBtn">Delete</button>
+
+    <button class="btn active" id="onionBtn">Onion Skin: ON</button>
+    <button class="btn" id="undoBtn">↩ Undo</button>
+    <button class="btn" id="clearLayerBtn">Clear Layer</button>
+    <button class="btn" id="exportBtn" style="margin-left:auto;">💾 Save PNG</button>
+  </div>
+
+  <div class="workspace" id="workspace">
+    <div class="stage">
+      <div class="canvas-wrapper" id="canvasWrapper" style="width: 720px; height: 460px;">
+        <canvas id="onionCanvas" width="720" height="460"></canvas>
+        <canvas id="layer0Canvas" width="720" height="460"></canvas>
+        <canvas id="layer1Canvas" width="720" height="460"></canvas>
+        <canvas id="previewCanvas" width="720" height="460"></canvas>
+      </div>
+    </div>
+
+    <div class="toolbar" id="toolbar">
+      <div class="tool-section">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span class="section-title">Dock Position</span>
+          <button class="btn" id="dockToggleBtn">⬇ Move to Bottom</button>
+        </div>
+      </div>
+
+      <div class="tool-section">
+        <span class="section-title">Tools</span>
+        <div class="grid-btns" id="toolBtns">
+          <button class="btn active" data-tool="brush">Brush</button>
+          <button class="btn" data-tool="eraser">Eraser</button>
+          <button class="btn" data-tool="fill">Bucket</button>
+          <button class="btn" data-tool="eyedropper">Picker</button>
+          <button class="btn" data-tool="line">Line</button>
+          <button class="btn" data-tool="circle">Circle</button>
+        </div>
+      </div>
+
+      <div class="tool-section">
+        <span class="section-title">Custom Brush Textures</span>
+        <div class="grid-btns" id="textureBtns">
+          <button class="btn active" data-tex="pen">Dip Pen</button>
+          <button class="btn" data-tex="airbrush">Airbrush</button>
+          <button class="btn" data-tex="watercolor">Water</button>
+          <button class="btn" data-tex="charcoal">Charcoal</button>
+          <button class="btn" data-tex="pixel">Pixel</button>
+          <button class="btn" data-tex="sparkle">Sparkle</button>
+        </div>
+      </div>
+
+      <div class="tool-section">
+        <span class="section-title">Color & Brush Settings</span>
+        <div class="slider-row">
+          <span>Color:</span>
+          <input type="color" id="colorPicker" value="#111827" style="width:50px; height:26px; border:none; cursor:pointer;" />
+          <span id="hexLabel">#111827</span>
+        </div>
+        <div class="slider-row">
+          <span>Size:</span>
+          <input type="range" id="sizeSlider" min="1" max="60" value="6" />
+          <span id="sizeLabel">6px</span>
+        </div>
+        <div class="slider-row">
+          <span>Opacity:</span>
+          <input type="range" id="opacitySlider" min="10" max="100" value="100" />
+          <span id="opacityLabel">100%</span>
+        </div>
+        <div class="slider-row">
+          <span>Smooth:</span>
+          <input type="range" id="smoothSlider" min="0" max="85" value="35" />
+          <span id="smoothLabel">35%</span>
+        </div>
+      </div>
+
+      <div class="tool-section">
+        <span class="section-title">Layers (Per Frame)</span>
+        <div class="layers-list" id="layersList">
+          <div class="layer-item active" data-layer="1">
+            <span>Layer 2 (Ink / Top)</span>
+            <input type="checkbox" checked data-vis="1" />
+          </div>
+          <div class="layer-item" data-layer="0">
+            <span>Layer 1 (Sketch / Base)</span>
+            <input type="checkbox" checked data-vis="0" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const WIDTH = 720, HEIGHT = 460;
+  const onionCanvas = document.getElementById('onionCanvas');
+  const onionCtx = onionCanvas.getContext('2d');
+  const layerCanvases = [
+    document.getElementById('layer0Canvas'),
+    document.getElementById('layer1Canvas')
+  ];
+  const layerCtxs = layerCanvases.map(c => c.getContext('2d'));
+  const previewCanvas = document.getElementById('previewCanvas');
+  const previewCtx = previewCanvas.getContext('2d');
+
+  let frames = [];
+  let currentFrame = 0;
+  let activeLayer = 1;
+  let currentTool = 'brush';
+  let currentTexture = 'pen';
+  let brushColor = '#111827';
+  let brushSize = 6;
+  let brushOpacity = 1.0;
+  let smoothing = 0.35;
+  let onionSkin = true;
+  let isPlaying = false;
+  let playTimer = null;
+  let fps = 8;
+  let undoStack = [];
+
+  let isDrawing = false;
+  let startX = 0, startY = 0, lastX = 0, lastY = 0;
+
+  function createBlankFrame() {
+    return [
+      document.createElement('canvas'),
+      document.createElement('canvas')
+    ].map(c => { c.width = WIDTH; c.height = HEIGHT; return c; });
+  }
+
+  function init() {
+    frames.push(createBlankFrame());
+    renderFrameUI();
+    loadFrameToCanvas(0);
+  }
+
+  function saveCurrentCanvasToFrame() {
+    if (!frames[currentFrame]) return;
+    for (let i = 0; i < 2; i++) {
+      const destCtx = frames[currentFrame][i].getContext('2d');
+      destCtx.clearRect(0, 0, WIDTH, HEIGHT);
+      destCtx.drawImage(layerCanvases[i], 0, 0);
+    }
+  }
+
+  function loadFrameToCanvas(index) {
+    currentFrame = index;
+    for (let i = 0; i < 2; i++) {
+      layerCtxs[i].clearRect(0, 0, WIDTH, HEIGHT);
+      layerCtxs[i].drawImage(frames[index][i], 0, 0);
+    }
+    updateOnionSkin();
+    renderFrameUI();
+  }
+
+  function updateOnionSkin() {
+    onionCtx.clearRect(0, 0, WIDTH, HEIGHT);
+    if (!onionSkin || currentFrame === 0 || isPlaying) return;
+    const prev = frames[currentFrame - 1];
+    if (!prev) return;
+    onionCtx.drawImage(prev[0], 0, 0);
+    onionCtx.drawImage(prev[1], 0, 0);
+  }
+  function pushUndo() {
+    const snap = document.createElement('canvas');
+    snap.width = WIDTH; snap.height = HEIGHT;
+    snap.getContext('2d').drawImage(layerCanvases[activeLayer], 0, 0);
+    undoStack.push({ frame: currentFrame, layer: activeLayer, canvas: snap });
+    if (undoStack.length > 20) undoStack.shift();
+  }
+
+  function renderFrameUI() {
+    const strip = document.getElementById('framesStrip');
+    strip.innerHTML = '';
+    frames.forEach((_, idx) => {
+      const div = document.createElement('div');
+      div.className = 'frame-thumb' + (idx === currentFrame ? ' selected' : '');
+      div.textContent = idx + 1;
+      div.onclick = () => {
+        if (isPlaying) stopPlayback();
+        saveCurrentCanvasToFrame();
+        loadFrameToCanvas(idx);
+      };
+      strip.appendChild(div);
+    });
+  }
+
+  function drawDab(ctx, x, y) {
+    ctx.save();
+    ctx.globalAlpha = brushOpacity;
+    ctx.fillStyle = brushColor;
+    ctx.strokeStyle = brushColor;
+
+    if (currentTool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (currentTexture === 'pen') {
+      ctx.beginPath();
+      ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (currentTexture === 'airbrush') {
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, brushSize);
+      grad.addColorStop(0, brushColor);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = brushOpacity * 0.25;
+      ctx.beginPath();
+      ctx.arc(x, y, brushSize, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (currentTexture === 'watercolor') {
+      ctx.globalAlpha = brushOpacity * 0.14;
+      for (let i = 0; i < 3; i++) {
+        const ox = (Math.random() - 0.5) * brushSize * 0.6;
+        const oy = (Math.random() - 0.5) * brushSize * 0.6;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, brushSize * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (currentTexture === 'charcoal') {
+      for (let i = 0; i < brushSize * 2; i++) {
+        const rx = x + (Math.random() - 0.5) * brushSize;
+        const ry = y + (Math.random() - 0.5) * brushSize;
+        ctx.fillRect(rx, ry, 1.5, 1.5);
+      }
+    } else if (currentTexture === 'pixel') {
+      const grid = Math.max(4, Math.round(brushSize));
+      const px = Math.floor(x / grid) * grid;
+      const py = Math.floor(y / grid) * grid;
+      ctx.fillRect(px, py, grid, grid);
+    } else if (currentTexture === 'sparkle') {
+      if (Math.random() < 0.35) {
+        const sx = x + (Math.random() - 0.5) * brushSize * 2;
+        const sy = y + (Math.random() - 0.5) * brushSize * 2;
+        const r = Math.max(2, brushSize * 0.4);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - r); ctx.lineTo(sx, sy + r);
+        ctx.moveTo(sx - r, sy); ctx.lineTo(sx + r, sy);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function strokeLine(ctx, x0, y0, x1, y1) {
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const step = currentTexture === 'pixel' ? Math.max(2, brushSize / 2) : Math.max(1, brushSize * 0.2);
+    const steps = Math.ceil(dist / step);
+    for (let i = 0; i <= steps; i++) {
+      const t = steps === 0 ? 0 : i / steps;
+      drawDab(ctx, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+    }
+  }
+
+  function floodFill(ctx, startX, startY, fillHex) {
+    const img = ctx.getImageData(0, 0, WIDTH, HEIGHT);
+    const data = img.data;
+    const sx = Math.floor(startX), sy = Math.floor(startY);
+    if (sx < 0 || sx >= WIDTH || sy < 0 || sy >= HEIGHT) return;
+
+    const idx = (sy * WIDTH + sx) * 4;
+    const targetR = data[idx], targetG = data[idx + 1], targetB = data[idx + 2], targetA = data[idx + 3];
+
+    const r = parseInt(fillHex.slice(1, 3), 16);
+    const g = parseInt(fillHex.slice(3, 5), 16);
+    const b = parseInt(fillHex.slice(5, 7), 16);
+    const a = Math.round(brushOpacity * 255);
+
+    if (targetR === r && targetG === g && targetB === b && targetA === a) return;
+
+    const stack = [[sx, sy]];
+    const visited = new Uint8Array(WIDTH * HEIGHT);
+
+    while (stack.length) {
+      const [x, y] = stack.pop();
+      const pos = y * WIDTH + x;
+      if (visited[pos]) continue;
+      const p = pos * 4;
+      if (Math.abs(data[p] - targetR) < 15 && Math.abs(data[p + 1] - targetG) < 15 &&
+          Math.abs(data[p + 2] - targetB) < 15 && Math.abs(data[p + 3] - targetA) < 15) {
+        visited[pos] = 1;
+        data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = a;
+        if (x > 0) stack.push([x - 1, y]);
+        if (x < WIDTH - 1) stack.push([x + 1, y]);
+        if (y > 0) stack.push([x, y - 1]);
+        if (y < HEIGHT - 1) stack.push([x, y + 1]);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const wrapper = document.getElementById('canvasWrapper');
+  wrapper.addEventListener('pointerdown', e => {
+    if (isPlaying) return;
+    const rect = wrapper.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const ctx = layerCtxs[activeLayer];
+
+    if (currentTool === 'eyedropper') {
+      const p = ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+      if (p[3] > 0) {
+        const hex = '#' + [p[0], p[1], p[2]].map(v => v.toString(16).padStart(2, '0')).join('');
+        brushColor = hex;
+        document.getElementById('colorPicker').value = hex;
+        document.getElementById('hexLabel').textContent = hex;
+      }
+      return;
+    }
+
+    pushUndo();
+    if (currentTool === 'fill') {
+      floodFill(ctx, x, y, brushColor);
+      saveCurrentCanvasToFrame();
+      return;
+    }
+
+    isDrawing = true;
+    startX = lastX = x;
+    startY = lastY = y;
+    if (currentTool === 'brush' || currentTool === 'eraser') {
+      drawDab(ctx, x, y);
+    }
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!isDrawing) return;
+    const rect = wrapper.getBoundingClientRect();
+    const rawX = e.clientX - rect.left;
+    const rawY = e.clientY - rect.top;
+    const ctx = layerCtxs[activeLayer];
+
+    if (currentTool === 'brush' || currentTool === 'eraser') {
+      const factor = 1 - smoothing * 0.75;
+      const sx = lastX + (rawX - lastX) * factor;
+      const sy = lastY + (rawY - lastY) * factor;
+      strokeLine(ctx, lastX, lastY, sx, sy);
+      lastX = sx; lastY = sy;
+    } else if (currentTool === 'line' || currentTool === 'circle') {
+      previewCtx.clearRect(0, 0, WIDTH, HEIGHT);
+      previewCtx.strokeStyle = brushColor;
+      previewCtx.lineWidth = brushSize;
+      previewCtx.globalAlpha = brushOpacity;
+      previewCtx.beginPath();
+      if (currentTool === 'line') {
+        previewCtx.moveTo(startX, startY);
+        previewCtx.lineTo(rawX, rawY);
+      } else {
+        const r = Math.hypot(rawX - startX, rawY - startY);
+        previewCtx.arc(startX, startY, r, 0, Math.PI * 2);
+      }
+      previewCtx.stroke();
+    }
+  });
+
+  window.addEventListener('pointerup', e => {
+    if (!isDrawing) return;
+    isDrawing = false;
+    const rect = wrapper.getBoundingClientRect();
+    const rawX = e.clientX - rect.left;
+    const rawY = e.clientY - rect.top;
+    const ctx = layerCtxs[activeLayer];
+
+    if (currentTool === 'line' || currentTool === 'circle') {
+      previewCtx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.save();
+      ctx.strokeStyle = brushColor;
+      ctx.lineWidth = brushSize;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = brushOpacity;
+      ctx.beginPath();
+      if (currentTool === 'line') {
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(rawX, rawY);
+      } else {
+        const r = Math.hypot(rawX - startX, rawY - startY);
+        ctx.arc(startX, startY, r, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    saveCurrentCanvasToFrame();
+  });
+
+  document.getElementById('dockToggleBtn').onclick = function() {
+    const ws = document.getElementById('workspace');
+    ws.classList.toggle('dock-bottom');
+    this.textContent = ws.classList.contains('dock-bottom') ? '➡ Move to Side' : '⬇ Move to Bottom';
+  };
+
+  document.querySelectorAll('#toolBtns .btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#toolBtns .btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentTool = btn.dataset.tool;
+    };
+  });
+
+  document.querySelectorAll('#textureBtns .btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#textureBtns .btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentTexture = btn.dataset.tex;
+      if (currentTool !== 'brush') {
+        document.querySelector('[data-tool="brush"]').click();
+      }
+    };
+  });
+
+  document.getElementById('colorPicker').oninput = e => {
+    brushColor = e.target.value;
+    document.getElementById('hexLabel').textContent = brushColor;
+  };
+  document.getElementById('sizeSlider').oninput = e => {
+    brushSize = +e.target.value;
+    document.getElementById('sizeLabel').textContent = brushSize + 'px';
+  };
+  document.getElementById('opacitySlider').oninput = e => {
+    brushOpacity = +e.target.value / 100;
+    document.getElementById('opacityLabel').textContent = e.target.value + '%';
+  };
+  document.getElementById('smoothSlider').oninput = e => {
+    smoothing = +e.target.value / 100;
+    document.getElementById('smoothLabel').textContent = e.target.value + '%';
+  };
+
+  document.querySelectorAll('.layer-item').forEach(item => {
+    item.onclick = e => {
+      if (e.target.tagName === 'INPUT') {
+        const l = +e.target.dataset.vis;
+        layerCanvases[l].style.display = e.target.checked ? 'block' : 'none';
+        return;
+      }
+      document.querySelectorAll('.layer-item').forEach(el => el.classList.remove('active'));
+      item.classList.add('active');
+      activeLayer = +item.dataset.layer;
+    };
+  });
+
+  document.getElementById('addFrameBtn').onclick = () => {
+    saveCurrentCanvasToFrame();
+    frames.splice(currentFrame + 1, 0, createBlankFrame());
+    loadFrameToCanvas(currentFrame + 1);
+  };
+
+  document.getElementById('dupFrameBtn').onclick = () => {
+    saveCurrentCanvasToFrame();
+    const copy = createBlankFrame();
+    for (let i = 0; i < 2; i++) {
+      copy[i].getContext('2d').drawImage(frames[currentFrame][i], 0, 0);
+    }
+    frames.splice(currentFrame + 1, 0, copy);
+    loadFrameToCanvas(currentFrame + 1);
+  };
+
+  document.getElementById('delFrameBtn').onclick = () => {
+    if (frames.length <= 1) return;
+    frames.splice(currentFrame, 1);
+    loadFrameToCanvas(Math.max(0, currentFrame - 1));
+  };
+
+  document.getElementById('onionBtn').onclick = function() {
+    onionSkin = !onionSkin;
+    this.textContent = onionSkin ? 'Onion Skin: ON' : 'Onion Skin: OFF';
+    this.classList.toggle('active', onionSkin);
+    updateOnionSkin();
+  };
+
+  document.getElementById('undoBtn').onclick = () => {
+    const last = undoStack.pop();
+    if (!last) return;
+    if (last.frame !== currentFrame) loadFrameToCanvas(last.frame);
+    layerCtxs[last.layer].clearRect(0, 0, WIDTH, HEIGHT);
+    layerCtxs[last.layer].drawImage(last.canvas, 0, 0);
+    saveCurrentCanvasToFrame();
+  };
+
+  document.getElementById('clearLayerBtn').onclick = () => {
+    pushUndo();
+    layerCtxs[activeLayer].clearRect(0, 0, WIDTH, HEIGHT);
+    saveCurrentCanvasToFrame();
+  };
+
+  document.getElementById('fpsSlider').oninput = e => {
+    fps = +e.target.value;
+    document.getElementById('fpsLabel').textContent = fps + ' FPS';
+    if (isPlaying) { stopPlayback(); startPlayback(); }
+  };
+
+  function startPlayback() {
+    saveCurrentCanvasToFrame();
+    isPlaying = true;
+    onionCtx.clearRect(0, 0, WIDTH, HEIGHT);
+    const btn = document.getElementById('playBtn');
+    btn.textContent = '⏹ Stop';
+    btn.classList.add('playing');
+    playTimer = setInterval(() => {
+      const next = (currentFrame + 1) % frames.length;
+      loadFrameToCanvas(next);
+    }, 1000 / fps);
+  }
+
+  function stopPlayback() {
+    isPlaying = false;
+    clearInterval(playTimer);
+    const btn = document.getElementById('playBtn');
+    btn.textContent = '▶ Play';
+    btn.classList.remove('playing');
+    updateOnionSkin();
+  }
+
+  document.getElementById('playBtn').onclick = () => isPlaying ? stopPlayback() : startPlayback();
+
+  document.getElementById('exportBtn').onclick = () => {
+    const out = document.createElement('canvas');
+    out.width = WIDTH; out.height = HEIGHT;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, WIDTH, HEIGHT);
+    octx.drawImage(layerCanvases[0], 0, 0);
+    octx.drawImage(layerCanvases[1], 0, 0);
+    const link = document.createElement('a');
+    link.download = `frame-${currentFrame + 1}.png`;
+    link.href = out.toDataURL();
+    link.click();
+  };
+
+  init();
+</script>
+</body>
+</html>
